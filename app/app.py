@@ -1,73 +1,110 @@
-"""ERB Rafael Link - cliente Windows com interface gráfica."""
+"""ERB Rafael Link - cliente Windows com interface moderna."""
 import json
 import queue
 import threading
 import time
-import tkinter as tk
 import urllib.request
-from tkinter import messagebox
+
+import customtkinter as ctk
 
 import comandos
 import config
 
 INTERVALO = 2.5  # segundos entre consultas
+FUNDO, CARTAO, TEXTO, SUAVE = "#101A2B", "#1A2840", "#E8EEF7", "#8FA1BD"
+AMBAR, OK, ERRO = "#FFB547", "#4ED6A8", "#FF6B6B"
+
+
+def fonte(tamanho, peso="normal"):
+    return ctk.CTkFont("Segoe UI", tamanho, peso)
 
 
 class App:
     def __init__(self, raiz):
         self.raiz = raiz
-        self.eventos = queue.Queue()  # a thread só fala com a tela por aqui
+        self.eventos = queue.Queue()
         self.parar = threading.Event()
+        self.ao_perguntar = None  # preenchido pela versão Jarvis
+        self.ultimo_erro = None
+        ctk.set_appearance_mode("dark")
         raiz.title("ERB Rafael Link")
+        raiz.geometry("520x720")
+        raiz.configure(fg_color=FUNDO)
         cfg = config.carregar()
 
-        tk.Label(raiz, text="URL do servidor HTTPS").pack(anchor="w", padx=10)
-        self.url = tk.Entry(raiz, width=55)
-        self.url.insert(0, cfg.get("url", ""))
-        self.url.pack(padx=10, fill="x")
-        tk.Label(raiz, text="PIN de voz").pack(anchor="w", padx=10)
-        self.pin = tk.Entry(raiz, show="•")
-        self.pin.insert(0, cfg.get("pin", ""))
-        self.pin.pack(padx=10, fill="x")
-        tk.Button(raiz, text="Salvar e Conectar", command=self.conectar).pack(pady=8)
+        ctk.CTkLabel(raiz, text="Rafael Link", font=fonte(28, "bold"),
+                     text_color=TEXTO).pack(anchor="w", padx=24, pady=(20, 0))
+        self.status = ctk.CTkLabel(raiz, text="●  Desconectado", font=fonte(15, "bold"), text_color=ERRO)
+        self.status.pack(anchor="w", padx=24)
+        self.checagem = ctk.CTkLabel(raiz, text="Ainda sem checagem", font=fonte(12), text_color=SUAVE)
+        self.checagem.pack(anchor="w", padx=24)
 
-        self.status = tk.Label(raiz, text="● Desconectado", fg="red")
-        self.status.pack()
-        self.checagem = tk.Label(raiz, text="Última checagem: -")
-        self.checagem.pack()
-        self.log = tk.Text(raiz, height=12, width=60, state="disabled")
-        self.log.pack(padx=10, pady=8, fill="both", expand=True)
+        cartao = ctk.CTkFrame(raiz, fg_color=CARTAO, corner_radius=14)
+        cartao.pack(fill="x", padx=24, pady=12)
+        self.url = self.campo(cartao, "URL do servidor", "https://seu-servico.onrender.com", cfg.get("url"))
+        self.pin = self.campo(cartao, "PIN de voz", "4 números", cfg.get("pin"), show="•")
+        ctk.CTkButton(cartao, text="Salvar e Conectar", command=self.conectar, height=40,
+                      fg_color=AMBAR, hover_color="#E59D30", text_color=FUNDO,
+                      font=fonte(14, "bold")).pack(fill="x", padx=16, pady=14)
+
+        self.log = ctk.CTkTextbox(raiz, height=180, fg_color=CARTAO, text_color=TEXTO,
+                                  font=fonte(13), corner_radius=14, wrap="word", state="disabled")
+        self.log.pack(fill="both", expand=True, padx=24, pady=(0, 16))
 
         raiz.after(200, self.atualizar)
         if cfg.get("url") and cfg.get("pin"):
             self.conectar()
 
+    def campo(self, pai, rotulo, dica, valor, **opcoes):
+        ctk.CTkLabel(pai, text=rotulo, font=fonte(12), text_color=SUAVE).pack(anchor="w", padx=16, pady=(8, 0))
+        entrada = ctk.CTkEntry(pai, placeholder_text=dica, height=36, fg_color=FUNDO,
+                               border_width=0, text_color=TEXTO, **opcoes)
+        entrada.pack(fill="x", padx=16)
+        if valor:
+            entrada.insert(0, valor)
+        return entrada
+
     def conectar(self):
-        url = self.url.get().strip().rstrip("/")
+        url = self.url.get().strip().rstrip("/").removesuffix("/alexa")
         pin = self.pin.get().strip()
         local = url.startswith(("http://localhost", "http://127.0.0.1"))
-        if not (url.startswith("https://") or local) or not pin:
-            messagebox.showwarning("Atenção", "Informe uma URL https:// e o PIN.")
+        if not (url.startswith("https://") or local) or not (len(pin) == 4 and pin.isdigit()):
+            self.registrar("Informe uma URL https:// e um PIN de 4 números.")
             return
         config.salvar({"url": url, "pin": pin})
-        self.parar.set()  # encerra a consulta anterior
+        self.parar.set()
         self.parar = threading.Event()
         threading.Thread(target=self.consultar, args=(url, pin, self.parar), daemon=True).start()
         self.registrar("Conectando...")
 
+    def pedir(self, url, pin, dados=None):
+        pedido = urllib.request.Request(
+            url, data=json.dumps(dados).encode() if dados else None,
+            headers={"X-Pin": pin, "Content-Type": "application/json"})
+        with urllib.request.urlopen(pedido, timeout=10) as resposta:
+            return json.load(resposta)
+
+    def responder_alexa(self, url, pin, item):
+        try:
+            texto = self.ao_perguntar(item["pergunta"])
+            self.eventos.put(("log", f"Jarvis: {texto}"))
+            self.pedir(f"{url}/respostas", pin, {"id": item["id"], "texto": texto})
+        except Exception as erro:
+            self.eventos.put(("log", f"Falha ao responder a Alexa: {erro}"))
+
     def consultar(self, url, pin, parar):
-        """Polling em segundo plano."""
         while not parar.is_set():
             try:
-                pedido = urllib.request.Request(f"{url}/comandos/pendentes", headers={"X-Pin": pin})
-                with urllib.request.urlopen(pedido, timeout=10) as resposta:
-                    dados = json.load(resposta)
+                dados = self.pedir(f"{url}/comandos/pendentes", pin)
                 if parar.is_set():
                     break
                 self.eventos.put(("status", True))
                 for item in dados["comandos"]:
-                    self.eventos.put(("log", f"Recebido: {item['comando']}"))
-                    self.eventos.put(("log", comandos.executar(item["comando"])))
+                    if item.get("tipo") != "pergunta":
+                        self.eventos.put(("log", comandos.executar(item["comando"])))
+                    elif self.ao_perguntar:
+                        self.eventos.put(("log", f"Alexa perguntou: {item['pergunta']}"))
+                        threading.Thread(target=self.responder_alexa, args=(url, pin, item), daemon=True).start()
             except Exception as erro:
                 self.eventos.put(("status", False))
                 self.eventos.put(("erro", str(erro)))
@@ -78,27 +115,29 @@ class App:
         while not self.eventos.empty():
             tipo, valor = self.eventos.get()
             if tipo == "status":
-                self.status.config(text="● Conectado" if valor else "● Desconectado",
-                                   fg="green" if valor else "red")
-                self.checagem.config(text=f"Última checagem: {time.strftime('%H:%M:%S')}")
+                self.status.configure(text="●  Conectado" if valor else "●  Desconectado",
+                                      text_color=OK if valor else ERRO)
+                self.checagem.configure(text=f"Última checagem: {time.strftime('%H:%M:%S')}")
                 if valor:
                     self.ultimo_erro = None
             elif tipo == "erro":
-                if valor != getattr(self, "ultimo_erro", None):  # não repete no log
+                if valor != self.ultimo_erro:
                     self.registrar(f"Falha na conexão: {valor}")
                     self.ultimo_erro = valor
+            elif tipo == "livre":
+                self.ao_liberar()
             else:
                 self.registrar(valor)
         self.raiz.after(200, self.atualizar)
 
     def registrar(self, texto):
-        self.log.config(state="normal")
-        self.log.insert("end", f"[{time.strftime('%H:%M:%S')}] {texto}\n")
+        self.log.configure(state="normal")
+        self.log.insert("end", f"{time.strftime('%H:%M')}  {texto}\n\n")
         self.log.see("end")
-        self.log.config(state="disabled")
+        self.log.configure(state="disabled")
 
 
 if __name__ == "__main__":
-    janela = tk.Tk()
+    janela = ctk.CTk()
     App(janela)
     janela.mainloop()

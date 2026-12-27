@@ -32,6 +32,7 @@ Exemplo: "Alexa, abrir rafael link" e depois "bloquear tela com o pin ..." (seu 
 ## 4. App Windows
 ```bat
 cd app
+py -m pip install -r requirements.txt
 py app.py
 ```
 Informe a URL (sem `/alexa`) e o PIN. Para gerar o `.exe`, rode `build.bat`; o resultado fica em `app\dist\`.
