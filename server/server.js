@@ -49,7 +49,7 @@ function lerSlot(intent, nome) {
 function tratar(corpo) {
   const req = corpo.request;
   if (req.type === 'LaunchRequest') {
-    return falar('Rafael Link pronto. Diga o comando e o PIN.', false);
+    return falar('Rafael Link pronto. Diga o comando e a senha.', false);
   }
   if (req.type !== 'IntentRequest') return { version: '1.0', response: {} };
 
@@ -63,20 +63,20 @@ function tratar(corpo) {
       if (comando && !COMANDOS.includes(comando)) {
         return falar('Não conheço esse comando. Tente bloquear tela.', false);
       }
-      if (!pin) return falar('Qual é o PIN? Diga: meu PIN é, e os números.', false, { comando });
-      if (!conferirPin(pin, 'alexa')) return falar('PIN inválido. Comando bloqueado.');
-      if (!comando) return falar('PIN correto.', false);
+      if (!pin) return falar('Qual é a senha? Diga: minha senha é, e os números.', false, { comando });
+      if (!conferirPin(pin, 'alexa')) return falar('Senha incorreta. Comando bloqueado.');
+      if (!comando) return falar('Senha correta.', false);
       fila.push({ id: crypto.randomUUID(), comando, criado: Date.now() });
       fila = fila.slice(-10);
       return falar(`Certo. Enviando o comando ${comando} ao computador.`);
     }
     case 'AMAZON.HelpIntent':
-      return falar('Diga, por exemplo: bloquear tela com o PIN, e os quatro números.', false);
+      return falar('Diga, por exemplo: bloquear tela com a senha, e os quatro números.', false);
     case 'AMAZON.StopIntent':
     case 'AMAZON.CancelIntent':
       return falar('Tudo bem. Até logo.');
     default:
-      return falar('Não entendi. Diga o comando e o PIN.', false);
+      return falar('Não entendi. Diga o comando e a senha.', false);
   }
 }
 

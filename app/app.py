@@ -28,7 +28,7 @@ class App:
         self.ultimo_erro = None
         ctk.set_appearance_mode("dark")
         raiz.title("ERB Rafael Link")
-        raiz.geometry("520x720")
+        raiz.geometry("520x800")
         raiz.configure(fg_color=FUNDO)
         cfg = config.carregar()
 
@@ -42,7 +42,11 @@ class App:
         cartao = ctk.CTkFrame(raiz, fg_color=CARTAO, corner_radius=14)
         cartao.pack(fill="x", padx=24, pady=12)
         self.url = self.campo(cartao, "URL do servidor", "https://seu-servico.onrender.com", cfg.get("url"))
-        self.pin = self.campo(cartao, "PIN de voz", "4 números", cfg.get("pin"), show="•")
+        self.pin = self.campo(cartao, "Crie sua senha de voz", "4 números, sem começar com zero",
+                              cfg.get("pin"), show="•")
+        ctk.CTkLabel(cartao, text="A Alexa vai pedir essa senha antes de obedecer. Diga os 4 números. "
+                     "Use a mesma senha cadastrada como PIN no servidor.", font=fonte(12),
+                     text_color=SUAVE, wraplength=400, justify="left").pack(anchor="w", padx=16, pady=(4, 0))
         ctk.CTkButton(cartao, text="Salvar e Conectar", command=self.conectar, height=40,
                       fg_color=AMBAR, hover_color="#E59D30", text_color=FUNDO,
                       font=fonte(14, "bold")).pack(fill="x", padx=16, pady=14)
@@ -69,7 +73,7 @@ class App:
         pin = self.pin.get().strip()
         local = url.startswith(("http://localhost", "http://127.0.0.1"))
         if not (url.startswith("https://") or local) or not (len(pin) == 4 and pin.isdigit()):
-            self.registrar("Informe uma URL https:// e um PIN de 4 números.")
+            self.registrar("Informe uma URL https:// e uma senha de 4 números.")
             return
         config.salvar({"url": url, "pin": pin})
         self.parar.set()
